@@ -1,13 +1,24 @@
 import os
+import re
 import requests
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-EVREN_API_KEY = os.getenv("EVREN_API_KEY") or os.getenv("DEEPSEEK_API_KEY")
-BASE_URL = (os.getenv("EVREN_BASE_URL") or "https://api.deepseek.com").rstrip("/")
-MODEL_NAME = os.getenv("EVREN_MODEL", "deepseek-flash")
+
+def normalize_base_url(raw_url: str | None) -> str:
+    cleaned = (raw_url or "").strip()
+    match = re.search(r"https?://[^\s\]\)\"']+", cleaned)
+    url = match.group(0) if match else "https://evren-llmapi.ssyz.org.tr"
+    return url.rstrip("/")
+
+
+TELEGRAM_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+EVREN_API_KEY = (
+    os.getenv("EVREN_API_KEY") or os.getenv("DEEPSEEK_API_KEY") or ""
+).strip()
+BASE_URL = normalize_base_url(os.getenv("EVREN_BASE_URL"))
+MODEL_NAME = (os.getenv("EVREN_MODEL") or "deepseek-v4.1-flash").strip()
 
 SYSTEM_PROMPT = (
     "Sen Bimera sağlık yazılımları için kısa, net ve Türkçe yanıt veren "
@@ -36,7 +47,7 @@ def ask_evren_api(user_text: str) -> str:
         else f"{BASE_URL}/v1/chat/completions"
     )
     headers = {
-        "Authorization": f"Bearer {EVREN_API_KEY}",
+        "X-API-Key": EVREN_API_KEY,
         "Content-Type": "application/json",
     }
     payload = {
@@ -48,7 +59,9 @@ def ask_evren_api(user_text: str) -> str:
     }
     r = requests.post(endpoint, headers=headers, json=payload, timeout=45)
     r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"].strip()
+    data = r.json()
+    content = data["choices"][0]["message"].get("content") or ""
+    return content.strip() or "Model boş yanıt döndürdü."
 
 
 @app.get("/")
@@ -74,7 +87,9 @@ def webhook():
         try:
             reply = ask_evren_api(text)
         except requests.HTTPError as e:
-            reply = f"API hatası ({e.response.status_code}): {e.response.text[:300]}"
+            status = e.response.status_code if e.response is not None else "?"
+            body = e.response.text[:300] if e.response is not None else str(e)
+            reply = f"API hatası ({status}): {body}"
         except Exception as e:
             reply = f"Bağlantı hatası: {e}"
         send_telegram(chat_id, reply)
