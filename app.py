@@ -78,10 +78,11 @@ def webhook():
 
     chat_id = msg["chat"]["id"]
     text = (msg.get("text") or "").strip()
+    command = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
 
-    if text == "/start":
+    if command == "/start":
         send_telegram(chat_id, f"Bimera Destek aktif. Model: {MODEL_NAME}")
-    elif text == "/durum":
+    elif command == "/durum":
         send_telegram(chat_id, f"OK | {BASE_URL} | {MODEL_NAME}")
     else:
         try:
